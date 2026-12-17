@@ -1,0 +1,5 @@
+node_modules
+.env
+*.json.key
+secrets/
+job-agent-518017-879e8032036b.json.key
