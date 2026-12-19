@@ -3,3 +3,6 @@ node_modules
 *.json.key
 secrets/
 job-agent-518017-879e8032036b.json.key
+profile.md
+evals/dataset.json
+data/

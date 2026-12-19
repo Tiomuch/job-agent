@@ -3,19 +3,30 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "vitest run",
+    "eval:load": "tsx --env-file=.env src/scripts/load-eval.ts",
+    "typecheck": "tsc --noEmit",
+    "eval:export": "tsx --env-file=.env src/scripts/export-eval.ts",
+    "eval:rules": "tsx src/scripts/eval-rules.ts",
+    "eval:inspect": "tsx src/scripts/inspect.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "googleapis": "^191.0.0"
+    "entities": "^9.0.0",
+    "fast-xml-parser": "^5.12.1",
+    "googleapis": "^191.0.0",
+    "html-to-text": "^10.0.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/html-to-text": "^9.0.4",
     "@types/node": "^26.6.12",
     "tsx": "^4.23.16",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "type": "module"
 }
