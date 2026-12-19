@@ -1,4 +1,4 @@
-import { config } from "./config.js";
+import { config, type ScoringGroup } from "./config.js";
 import type { Vacancy } from "./types.js";
 
 export interface FilterResult {
@@ -155,12 +155,19 @@ export function filterVacancy(v: Vacancy): FilterResult {
     reasons.push("-1 only a lower salary bound under $2000 is given");
   }
 
-  for (const [name, group] of Object.entries(config.scoring) as [string, (typeof config.scoring)[keyof typeof config.scoring]][]) {
+  const hasAiTitle = matchedTerms(v.title, config.aiTitleTerms).length > 0;
+  for (const [name, group] of Object.entries(config.scoring) as [string, ScoringGroup][]) {
     const text = group.scope === "title" ? v.title : full;
     const hits = matchedTerms(text, group.terms);
-    if (hits.length) {
-      score += group.weight; // a group counts once, so long texts do not inflate the score
-      reasons.push(`+${group.weight} ${name} (${hits.slice(0, 3).join(", ")})`);
+    if (hits.length === 0) continue;
+
+    const gated = group.requiresAiTitle === true && !hasAiTitle;
+    const weight = gated ? (group.weightWithoutAiTitle ?? 0) : group.weight;
+    if (weight !== 0) {
+      score += weight; // a group counts once, so long texts do not inflate the score
+      reasons.push(`+${weight} ${name} (${hits.slice(0, 3).join(", ")})${gated ? " [reduced: no AI in title]" : ""}`);
+    } else {
+      reasons.push(`+0 ${name} (${hits.slice(0, 3).join(", ")}) [ignored: no AI in title]`);
     }
   }
 

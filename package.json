@@ -8,7 +8,9 @@
     "typecheck": "tsc --noEmit",
     "eval:export": "tsx --env-file=.env src/scripts/export-eval.ts",
     "eval:rules": "tsx src/scripts/eval-rules.ts",
-    "eval:inspect": "tsx src/scripts/inspect.ts"
+    "eval:inspect": "tsx src/scripts/inspect.ts",
+    "daily": "tsx --env-file=.env src/scripts/run-daily.ts",
+    "sheets:setup": "tsx --env-file=.env src/scripts/setup-sheets.ts"
   },
   "keywords": [],
   "author": "",

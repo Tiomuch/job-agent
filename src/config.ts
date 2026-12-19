@@ -7,6 +7,13 @@ export interface ScoringGroup {
   /** "title" = only match in the vacancy title; "all" = title + description */
   scope: "title" | "all";
   terms: string[];
+  /**
+   * Many companies put AI boilerplate into every vacancy ("we use agentic workflows"),
+   * so a match in the description of a non-AI role (DBA, accountant, QA) says little.
+   * If set, the group gets `weightWithoutAiTitle` (default 0) unless the TITLE mentions AI.
+   */
+  requiresAiTitle?: boolean;
+  weightWithoutAiTitle?: number;
 }
 
 export interface PenaltyRule {
@@ -32,6 +39,9 @@ export const config = {
   /** Reject if it demands this many years or more of AI/ML/LLM experience. */
   rejectAiYears: 5,
 
+  /** Words that make a title an "AI role" for the groups with requiresAiTitle. */
+  aiTitleTerms: ["ai", "agent", "agents", "agentic", "llm", "ml", "genai", "gpt", "automation"],
+
   scoring: {
     roleTitles: {
       weight: 3,
@@ -45,6 +55,8 @@ export const config = {
     agentSignals: {
       weight: 4, // agents matter more than pure automation (salary)
       scope: "all",
+      requiresAiTitle: true,
+      weightWithoutAiTitle: 1,
       terms: [
         "ai agents", "ai agent", "agentic", "autonomous agents", "tool use",
         "function calling", "mcp", "langgraph", "multi-agent", "orchestration",
@@ -54,7 +66,14 @@ export const config = {
     stack: {
       weight: 2,
       scope: "all",
-      terms: ["typescript", "node.js", "nodejs", "n8n", "langchain", "rag", "openai", "claude", "vercel ai sdk"],
+      terms: ["typescript", "node.js", "nodejs", "react native", "n8n", "langchain", "rag"],
+    },
+    llmApis: {
+      weight: 2,
+      scope: "all",
+      requiresAiTitle: true, // "we use Claude Code" in a benefits list is not a skill requirement
+      weightWithoutAiTitle: 0,
+      terms: ["openai", "claude", "anthropic", "vercel ai sdk"],
     },
     bonus: {
       weight: 2,

@@ -258,3 +258,30 @@ describe("work schedule (INFUSE)", () => {
   });
 });
 
+describe("AI boilerplate in non-AI roles", () => {
+  const boiler = "We use agentic workflows, MCP and Claude in our daily work.";
+  it("gives agent signals full weight when the title is an AI role", () => {
+    const r = filterVacancy(mk({ title: "AI Engineer", description: boiler }));
+    expect(r.reasons.join()).toContain("+4 agentSignals");
+  });
+  it("reduces agent signals for a non-AI title (finance controller, DBA)", () => {
+    const r = filterVacancy(mk({ title: "Finance Controller", description: boiler }));
+    expect(r.reasons.join()).toContain("+1 agentSignals");
+    expect(r.reasons.join()).toContain("[reduced: no AI in title]");
+  });
+  it("ignores LLM vendor names for a non-AI title", () => {
+    const r = filterVacancy(mk({ title: "Senior DBA Developer", description: "We use Claude and OpenAI for code review." }));
+    expect(r.reasons.join()).toContain("+0 llmApis");
+    const ai = filterVacancy(mk({ title: "AI Engineer", description: "Experience with Claude and OpenAI APIs." }));
+    expect(ai.reasons.join()).toContain("+2 llmApis");
+  });
+  it("recognizes AI in titles like 'AI-First Mobile Engineer' and 'AI & Automation'", () => {
+    expect(filterVacancy(mk({ title: "AI-First Mobile Engineer", description: boiler })).reasons.join()).toContain("+4 agentSignals");
+    expect(filterVacancy(mk({ title: "QA Engineer (AI & Automation)", description: boiler })).reasons.join()).toContain("+4 agentSignals");
+  });
+  it("rewards the candidate's own strongest skill, React Native", () => {
+    const r = filterVacancy(mk({ title: "AI-First Mobile Engineer", description: "Experience with React Native." }));
+    expect(r.reasons.join()).toContain("react native");
+  });
+});
+
