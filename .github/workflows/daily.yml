@@ -1,0 +1,45 @@
+name: Daily job search
+
+on:
+  schedule:
+    # GitHub cron is in UTC: 05:00 UTC = 07:00 Kyiv in winter, 08:00 in summer.
+    - cron: "0 5 * * *"
+  workflow_dispatch: # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: read
+  id-token: write # needed to get a short-lived Google token (Workload Identity Federation)
+
+# Never run two copies at once: they would both read the sheet before either writes.
+concurrency:
+  group: daily-job-search
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7 # must come before the auth step
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Do not touch the sheet with code that fails its own tests.
+      - run: npm run typecheck
+      - run: npm test
+
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      # The auth step exports GOOGLE_APPLICATION_CREDENTIALS (a short-lived credential config, not a key).
+      - run: npx tsx src/scripts/run-daily.ts
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
