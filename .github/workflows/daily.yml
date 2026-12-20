@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7 # must come before the auth step
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -32,6 +32,22 @@ jobs:
       # Do not touch the sheet with code that fails its own tests.
       - run: npm run typecheck
       - run: npm test
+
+      # Fail early with a readable message if a secret is missing (values are never printed).
+      - name: Check that the secrets exist
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+        run: |
+          missing=0
+          for name in GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT SHEET_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is missing or empty"
+              missing=1
+            fi
+          done
+          exit $missing
 
       - id: auth
         uses: google-github-actions/auth@v3
