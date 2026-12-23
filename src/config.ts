@@ -38,6 +38,8 @@ export const config = {
   rejectGeneralYears: 6,
   /** Reject if it demands this many years or more of AI/ML/LLM experience. */
   rejectAiYears: 5,
+  /** Score for a years requirement with unclear wording (no word "experience" on the line). */
+  unclearYearsPenalty: -8,
 
   /** Words that make a title an "AI role" for the groups with requiresAiTitle. */
   aiTitleTerms: ["ai", "agent", "agents", "agentic", "llm", "ml", "genai", "gpt", "automation"],

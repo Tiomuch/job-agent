@@ -2,8 +2,12 @@ name: Daily job search
 
 on:
   schedule:
-    # GitHub cron is in UTC: 05:00 UTC = 07:00 Kyiv in winter, 08:00 in summer.
-    - cron: "0 5 * * *"
+    # GitHub cron is in UTC (Kyiv is UTC+2 in winter, UTC+3 in summer) and is best-effort:
+    # runs can be late or dropped under load, and minute 0 of an hour is the busiest.
+    # Two off-the-hour entries: the second is a backup. Running twice is harmless
+    # because the job is idempotent and the concurrency group below prevents overlap.
+    - cron: "23 4 * * *"
+    - cron: "41 9 * * *"
   workflow_dispatch: # lets you run it by hand from the Actions tab
 
 permissions:

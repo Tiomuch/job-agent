@@ -20,17 +20,17 @@ const mk = (over: Partial<Vacancy> = {}): Vacancy => ({
 
 describe("extractYears", () => {
   it("detects AI years vs general years", () => {
-    expect(extractYears("5+ years of experience in machine learning")).toEqual({ general: 0, ai: 5 });
-    expect(extractYears("3+ years of commercial experience in backend development")).toEqual({ general: 3, ai: 0 });
+    expect(extractYears("5+ years of experience in machine learning")).toMatchObject({ general: 0, ai: 5 });
+    expect(extractYears("3+ years of commercial experience in backend development")).toMatchObject({ general: 3, ai: 0 });
   });
   it("uses the lower bound of a range", () => {
     expect(extractYears("5-7 years of experience in software engineering").general).toBe(5);
   });
   it("ignores years that are not an experience requirement", () => {
-    expect(extractYears("We have been on the market for 10 years")).toEqual({ general: 0, ai: 0 });
+    expect(extractYears("We have been on the market for 10 years")).toMatchObject({ general: 0, ai: 0 });
   });
   it("does not let AI words on another line change the category", () => {
-    expect(extractYears("5+ years of experience in backend\nWe build AI agents")).toEqual({ general: 5, ai: 0 });
+    expect(extractYears("5+ years of experience in backend\nWe build AI agents")).toMatchObject({ general: 5, ai: 0 });
   });
   it("understands Ukrainian", () => {
     expect(extractYears("Досвід роботи від 6 років").general).toBe(6);
@@ -82,11 +82,11 @@ describe("filterVacancy: work format", () => {
   it("rejects an explicit office requirement when not remote", () => {
     expect(filterVacancy(mk({ remote: false, locations: ["Львів"], description: "Hybrid work format, office in Lviv" })).rejected).toBe(true);
   });
-  it("only lowers the score when the format is unknown", () => {
+  it("does not lower the score when the format is unknown", () => {
     const unknown = filterVacancy(mk({ remote: false, locations: ["Львів"] }));
     const remote = filterVacancy(mk());
     expect(unknown.rejected).toBe(false);
-    expect(unknown.score).toBe(remote.score - 2);
+    expect(unknown.score).toBe(remote.score);
   });
   it("ignores 'hybrid search' style phrases", () => {
     expect(filterVacancy(mk({ remote: false, description: "Implement hybrid search with RAG" })).rejected).toBe(false);
@@ -120,7 +120,7 @@ describe("filterVacancy: rules found by real labeling", () => {
     expect(filterVacancy(mk({ description: "Ця позиція безоплатна, оплата — опціони" })).rejected).toBe(true);
   });
   it("ignores a company claiming 20+ years of experience", () => {
-    expect(extractYears("Our company has 20+ years of experience in delivering software")).toEqual({ general: 0, ai: 0 });
+    expect(extractYears("Our company has 20+ years of experience in delivering software")).toMatchObject({ general: 0, ai: 0 });
     const r = filterVacancy(mk({ description: "We have 20+ years of experience. Build AI agents with MCP." }));
     expect(r.rejected).toBe(false);
   });
@@ -158,14 +158,17 @@ describe("filterVacancy: rules found by real labeling", () => {
 
 describe("rules fixed after the second eval run", () => {
   it("splits '10+ years in X, including 5+ years in ML' into general and AI years", () => {
-    expect(extractYears("10+ years in software engineering, including 5+ years in ML, Data or AI platforms")).toEqual({
+    expect(extractYears("10+ years in software engineering, including 5+ years in ML, Data or AI platforms")).toMatchObject({
       general: 10,
       ai: 5,
     });
   });
-  it("counts a requirement even when the word 'experience' is missing", () => {
-    const r = filterVacancy(mk({ description: "* 10+ years in software engineering, including 5+ years in ML platforms" }));
-    expect(r.rejected).toBe(true);
+  it("a years line without the word 'experience' sinks the vacancy but does not hide it", () => {
+    const base = filterVacancy(mk());
+    const r = filterVacancy(mk({ description: "Build AI agents in TypeScript with tool use and MCP.\n* 10+ years in software engineering, including 5+ years in ML platforms" }));
+    expect(r.rejected).toBe(false);
+    expect(r.score).toBe(base.score - 8);
+    expect(r.reasons.join()).toContain("unclear wording");
   });
   it("does not penalize 'Upper Intermediate English and Fluent Ukrainian'", () => {
     const r = filterVacancy(mk({ description: "* Upper Intermediate English and Fluent Ukrainian proficiency" }));
@@ -212,8 +215,10 @@ describe("rules checked against real DOU phrases", () => {
     const r = filterVacancy(mk({ description: "Strong Python and SQL. Comfortable in TypeScript/Node.js." }));
     expect(r.reasons.join()).not.toContain("Python required");
   });
-  it("rejects '5+ years building and shipping ML systems' (Gamingtec) and '7+ years' (A-listware)", () => {
-    expect(filterVacancy(mk({ description: "5+ years building and shipping ML systems or intelligent product features in production;" })).rejected).toBe(true);
+  it("handles '5+ years building and shipping ML systems' (Gamingtec) and rejects '7+ years' (A-listware)", () => {
+    const unclear = filterVacancy(mk({ description: "5+ years building and shipping ML systems or intelligent product features in production;" }));
+    expect(unclear.rejected).toBe(false); // no "experience" on the line: left for review, not hidden
+    expect(unclear.reasons.join()).toContain("unclear wording");
     expect(filterVacancy(mk({ description: "7+ years of software development experience" })).rejected).toBe(true);
   });
 });
@@ -282,6 +287,24 @@ describe("AI boilerplate in non-AI roles", () => {
   it("rewards the candidate's own strongest skill, React Native", () => {
     const r = filterVacancy(mk({ title: "AI-First Mobile Engineer", description: "Experience with React Native." }));
     expect(r.reasons.join()).toContain("react native");
+  });
+});
+
+describe("years that describe the company, not the candidate", () => {
+  it("ignores '10+ років на ринку' and '8 years on the market' (the words come AFTER the number)", () => {
+    expect(extractYears("Ми — 10+ років на ринку розробки")).toMatchObject({ general: 0, ai: 0 });
+    expect(extractYears("The company is 8 years on the market")).toMatchObject({ general: 0, ai: 0 });
+  });
+  it("ignores 'our team has 12 years of experience in AI'", () => {
+    expect(extractYears("Our team has 12 years of experience in AI delivery")).toMatchObject({ ai: 0, general: 0 });
+  });
+  it("does not hide a vacancy because of a company-age claim", () => {
+    const r = filterVacancy(mk({ description: "Build AI agents.\nWe are 12 years on the market with 300 engineers." }));
+    expect(r.rejected).toBe(false);
+    expect(r.reasons.join()).not.toContain("years");
+  });
+  it("a clear requirement line still rejects", () => {
+    expect(filterVacancy(mk({ description: "Requirements:\n* 8+ years of commercial experience in backend" })).rejected).toBe(true);
   });
 });
 

@@ -10,7 +10,8 @@
     "eval:rules": "tsx src/scripts/eval-rules.ts",
     "eval:inspect": "tsx src/scripts/inspect.ts",
     "daily": "tsx --env-file=.env src/scripts/run-daily.ts",
-    "sheets:setup": "tsx --env-file=.env src/scripts/setup-sheets.ts"
+    "sheets:setup": "tsx --env-file=.env src/scripts/setup-sheets.ts",
+    "eval:llm": "tsx --env-file=.env src/scripts/eval-llm.ts"
   },
   "keywords": [],
   "author": "",

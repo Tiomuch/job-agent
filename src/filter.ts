@@ -27,8 +27,11 @@ const anyRegex = (text: string, patterns: readonly string[]): string | null => {
 };
 
 const AI_CONTEXT = ["ml", "machine learning", "ai", "llm", "llms", "nlp", "deep learning", "genai", "generative ai"];
-const COMPANY_CONTEXT =
-  /(company|firm|on the market|has been|have been|we\s+have|we['’]ve|founded|established|на ринку|компані\p{L}*)/iu;
+// Words that show the number describes the COMPANY ("we have 10 years", "our team has 8 years").
+const COMPANY_BEFORE =
+  /(company|firm|our team|our engineers|our experts|on the market|has been|have been|we\s+have|we['’]ve|founded|established|наша команда|наші (інженери|експерти)|на ринку|компані\p{L}*)/iu;
+// ... and words after it ("10+ років на ринку", "8 years on the market").
+const COMPANY_AFTER = /^\s*\+?\s*(of\s+)?(on the market|in the market|in business|of history|на ринку|історії|успішної роботи)/iu;
 const YEARS_RE =
   /(?:(\d{1,2})\s*[-–]\s*)?(\d{1,2})\s*\+?\s*(?:years?|yrs?|років|роки|рік)(?![\p{L}])/giu;
 
@@ -36,9 +39,17 @@ const YEARS_RE =
  * Finds experience requirements like "5+ years of experience in ML".
  * For ranges ("5-7 years") the lower bound counts: it is the real minimum.
  */
-export function extractYears(text: string): { general: number; ai: number } {
-  let general = 0;
-  let ai = 0;
+export interface YearsFound {
+  /** Highest number found, any wording. */
+  general: number;
+  ai: number;
+  /** Same, but only where the SAME line says "experience"/"досвід": a clear requirement. */
+  confidentGeneral: number;
+  confidentAi: number;
+}
+
+export function extractYears(text: string): YearsFound {
+  const found: YearsFound = { general: 0, ai: 0, confidentGeneral: 0, confidentAi: 0 };
   const matches = [...text.matchAll(YEARS_RE)];
 
   matches.forEach((m, i) => {
@@ -49,20 +60,27 @@ export function extractYears(text: string): { general: number; ai: number } {
     const lineStart = text.lastIndexOf("\n", idx) + 1;
     const nl = text.indexOf("\n", idx);
     const lineEnd = nl === -1 ? text.length : nl;
-    if (COMPANY_CONTEXT.test(text.slice(Math.max(lineStart, idx - 80), idx))) return;
+    const end = idx + m[0].length;
+    if (COMPANY_BEFORE.test(text.slice(Math.max(lineStart, idx - 80), idx))) return;
+    if (COMPANY_AFTER.test(text.slice(end, Math.min(lineEnd, end + 40)))) return;
 
     // The AI context must be on the same line (bullet) as the number and must not belong to
     // the NEXT number: "10+ years in engineering, including 5+ years in ML" is 10 general + 5 AI.
     const next = matches[i + 1]?.index;
-    const afterEnd = Math.min(lineEnd, idx + m[0].length + 60, next ?? Infinity);
+    const afterEnd = Math.min(lineEnd, end + 60, next ?? Infinity);
     const aiWindow = text.slice(Math.max(lineStart, idx - 40), afterEnd);
+    const confident = /experience|досвід/i.test(text.slice(lineStart, lineEnd));
 
-    if (matchedTerms(aiWindow, AI_CONTEXT).length > 0) ai = Math.max(ai, years);
-    else general = Math.max(general, years);
+    if (matchedTerms(aiWindow, AI_CONTEXT).length > 0) {
+      found.ai = Math.max(found.ai, years);
+      if (confident) found.confidentAi = Math.max(found.confidentAi, years);
+    } else {
+      found.general = Math.max(found.general, years);
+      if (confident) found.confidentGeneral = Math.max(found.confidentGeneral, years);
+    }
   });
-  return { general, ai };
+  return found;
 }
-
 
 const SCHEDULE_LINE =
   /(schedule|working hours|work hours|core hours|графік|робочі години|робочий день|робочий час|години роботи)/i;
@@ -123,23 +141,31 @@ export function filterVacancy(v: Vacancy): FilterResult {
   const badTitle = matchedTerms(v.title, hr.titleTerms);
   if (badTitle.length) reject(`excluded role in title (${badTitle[0]})`);
 
+  // Years are the most error-prone rule (company age, marketing text), so only a clear
+  // "N+ years of experience" line rejects. Unclear wording only sinks the vacancy in the list.
   const years = extractYears(v.description); // description only: a title is not a requirement
-  if (years.ai >= config.rejectAiYears) reject(`requires ${years.ai}+ years of AI/ML experience`);
-  if (years.general >= config.rejectGeneralYears) reject(`requires ${years.general}+ years of experience`);
+  let unclearYears: string | null = null;
+  if (years.confidentAi >= config.rejectAiYears) reject(`requires ${years.confidentAi}+ years of AI/ML experience`);
+  else if (years.ai >= config.rejectAiYears) unclearYears = `${years.ai}+ years in AI/ML`;
+  if (years.confidentGeneral >= config.rejectGeneralYears) reject(`requires ${years.confidentGeneral}+ years of experience`);
+  else if (years.general >= config.rejectGeneralYears && !unclearYears) unclearYears = `${years.general}+ years`;
 
   if (v.salaryMax !== null && v.salaryMax < config.minSalaryUsd) {
     reject(`salary up to $${v.salaryMax} is below $${config.minSalaryUsd}`);
   }
 
   let score = 0;
+  if (unclearYears) {
+    score += config.unclearYearsPenalty;
+    reasons.push(`${config.unclearYearsPenalty} may require ${unclearYears} (unclear wording, check the text)`);
+  }
 
   if (!v.remote) {
     const office = anyRegex(v.description, hr.officeRegexes);
     if (v.abroad) reject("job abroad and not remote");
     else if (office) reject(`office/hybrid requirement (${office})`);
     else {
-      score -= 2;
-      reasons.push("-2 work format unknown (no 'віддалено' in title)");
+      reasons.push("0 work format unknown (no 'віддалено' in title)"); // informational: unknown is not a minus
     }
   }
 
