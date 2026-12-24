@@ -1,18 +1,21 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { loadLlmEnv } from "../env.js";
+import type { ReasoningEffort } from "../llm/client.js";
 import { assessVacancy } from "../llm/assess.js";
 import { PROMPT_VERSION, buildMessages } from "../llm/prompt.js";
 import { addUsage, emptyUsage, estimateCostUsd, type Usage } from "../llm/cost.js";
 import { computeMetrics, isHoldout, type Metrics, type Pair } from "../llm/metrics.js";
 import type { Assessment, Label } from "../llm/schema.js";
 import type { LabeledVacancy } from "../types.js";
+import { createHash } from "node:crypto";
 
 /**
  * Runs the LLM over your labeled vacancies and compares it with your labels.
  *   npm run eval:llm -- --dry                 estimate the cost, call nothing
  *   npm run eval:llm -- --limit 5             only 5 NEW vacancies (results are cached)
  *   npm run eval:llm -- --model <id>          override LLM_MODEL
- *   npm run eval:llm -- --max-cost 1.5        stop starting new calls once this many USD are spent
+ *   npm run eval:llm -- --effort none         reasoning effort: none | low | medium | high (cheaper = less thinking)
+ *   npm run eval:llm -- --max-cost 0.5        stop starting new calls once this many USD are spent (default 0.5)
  *   npm run eval:llm -- --show-holdout        also print per-item errors for the hold-out set (do this rarely)
  */
 const argv = process.argv.slice(2);
@@ -24,8 +27,13 @@ const value = (name: string): string | undefined => {
 
 const env = loadLlmEnv();
 const model = value("--model") ?? env.LLM_MODEL;
+const effortArg = value("--effort") ?? env.LLM_REASONING_EFFORT;
+if (effortArg !== undefined && !["none", "low", "medium", "high"].includes(effortArg)) {
+  throw new Error(`--effort must be none, low, medium or high (got "${effortArg}")`);
+}
+const effort = effortArg as ReasoningEffort | undefined;
 const limit = Number(value("--limit") ?? Infinity);
-const maxCost = Number(value("--max-cost") ?? 1);
+const maxCost = Number(value("--max-cost") ?? 0.5);
 const concurrency = Number(value("--concurrency") ?? 3);
 
 if (!existsSync("profile.md")) throw new Error("profile.md not found in the project root");
@@ -36,18 +44,23 @@ interface Cached {
   assessment: Assessment;
   label: Label;
   usage: Usage;
+  servedModel?: string;
   ms: number;
 }
-const cacheFile = `evals/runs/${model.replace(/[^\w.-]/g, "_")}__${PROMPT_VERSION}.json`;
-mkdirSync("evals/runs", { recursive: true });
+const systemPrompt = buildMessages(profile, data[0]!.vacancy)[0].content;
+const promptHash = createHash("sha256").update(systemPrompt).digest("hex").slice(0, 8);
+const cacheFile = `evals/runs/${model.replace(/[^\w.-]/g, "_")}${effort ? `__effort-${effort}` : ""}__${PROMPT_VERSION}-${promptHash}.json`;
 const cache: Record<string, Cached> = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, "utf-8")) : {};
 const save = () => writeFileSync(cacheFile, JSON.stringify(cache, null, 2), "utf-8");
 
-const costOf = (u: Usage) => estimateCostUsd(model, u);
+/** Prefer the cost the API itself reports for each call; fall back to our token-based estimate. */
+const costOf = (u: Usage) => u.billedUsd ?? estimateCostUsd(model, u);
+const estimateOf = (u: Usage) =>
+  estimateCostUsd(model, { promptTokens: u.promptTokens, cachedTokens: u.cachedTokens, outputTokens: u.outputTokens });
 const money = (c: number | null) => (c === null ? "unknown (no price for this model)" : `$${c.toFixed(3)}`);
 
 const todo = data.filter((d) => !cache[d.vacancy.id]).slice(0, limit);
-console.log(`model: ${model}, prompt ${PROMPT_VERSION}. In cache: ${data.length - data.filter((d) => !cache[d.vacancy.id]).length}, to run now: ${todo.length}`);
+console.log(`model: ${model}${effort ? ` (reasoning effort: ${effort})` : ""}, prompt ${PROMPT_VERSION}. In cache: ${data.length - data.filter((d) => !cache[d.vacancy.id]).length}, to run now: ${todo.length}`);
 
 if (flag("--dry")) {
   const sample = buildMessages(profile, data[0]!.vacancy);
@@ -61,6 +74,7 @@ if (flag("--dry")) {
   process.exit(0);
 }
 
+const servedModels = new Set<string>();
 let spent = emptyUsage();
 let stopped = false;
 let failed = 0;
@@ -87,8 +101,10 @@ await pool(todo, concurrency, async (d) => {
       apiKey: env.XAI_API_KEY,
       baseUrl: env.LLM_BASE_URL,
       model,
+      reasoningEffort: effort,
     });
-    cache[d.vacancy.id] = { assessment: r.assessment, label: r.label, usage: r.usage, ms: r.ms };
+    cache[d.vacancy.id] = { assessment: r.assessment, label: r.label, usage: r.usage, servedModel: r.servedModel, ms: r.ms };
+    if (r.servedModel) servedModels.add(r.servedModel);
     spent = addUsage(spent, r.usage);
     save();
     done++;
@@ -102,6 +118,17 @@ await pool(todo, concurrency, async (d) => {
 if (todo.length) {
   console.log(`\nThis run: ${done} ok, ${failed} failed, ${stopped ? "STOPPED at the cost limit, " : ""}${((Date.now() - started) / 1000).toFixed(0)} s, spent ${money(costOf(spent))}`);
   console.log(`Tokens: input ${spent.promptTokens} (cached ${spent.cachedTokens}), output ${spent.outputTokens}`);
+  if (servedModels.size) {
+    console.log(`Model reported by the API: ${[...servedModels].join(", ")}`);
+    if (![...servedModels].some((m) => m.startsWith(model))) {
+      console.log(`!! You asked for "${model}" but the API served something else. Check the model name: it may be retired or aliased, and billed at another price.`);
+    }
+  }
+  if (spent.billedUsd !== undefined) {
+    console.log(`Cost reported by the API: ${money(spent.billedUsd)}. Our token-based estimate: ${money(estimateOf(spent))}`);
+  } else {
+    console.log("The API did not report the cost of these calls, so the number above is only an estimate.");
+  }
 }
 
 // ---------- report ----------
@@ -126,9 +153,16 @@ print("TUNING set (you may study the errors)", computeMetrics(pairsOf(tuning)));
 print("HOLD-OUT set (do not tune on it)", computeMetrics(pairsOf(holdout)));
 
 const total = rows.reduce((u, r) => addUsage(u, r.c.usage), emptyUsage());
-const totalCost = costOf(total);
+const totalCost = estimateOf(total);
+const billedRows = rows.filter((r) => r.c.usage.billedUsd !== undefined);
 if (rows.length) {
-  console.log(`\nAll ${rows.length} cached results: ${money(totalCost)} total` + (totalCost !== null ? `, about $${(totalCost / rows.length).toFixed(4)} per vacancy` : ""));
+  console.log(`\nAll ${rows.length} cached results, token-based estimate: ${money(totalCost)}` + (totalCost !== null ? `, about $${(totalCost / rows.length).toFixed(4)} per vacancy` : ""));
+  if (billedRows.length) {
+    const billed = billedRows.reduce((s, r) => s + (r.c.usage.billedUsd ?? 0), 0);
+    console.log(`Cost reported by the API for ${billedRows.length} of ${rows.length} results: $${billed.toFixed(3)} ($${(billed / billedRows.length).toFixed(4)} per vacancy)`);
+  } else {
+    console.log("(Results from earlier runs have no API-reported cost; new runs will.)");
+  }
   const avgMs = rows.reduce((s, r) => s + r.c.ms, 0) / rows.length;
   console.log(`Average time per vacancy: ${(avgMs / 1000).toFixed(1)} s`);
 }

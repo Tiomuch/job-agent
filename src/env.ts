@@ -25,6 +25,8 @@ const llmSchema = z.object({
   LLM_MODEL: z.string().min(1).default("grok-4.3"),
   /** Any OpenAI-compatible endpoint works; xAI is the default. */
   LLM_BASE_URL: z.string().url().default("https://api.x.ai/v1"),
+  /** Optional: none | low | medium | high. Unset = the provider's default. */
+  LLM_REASONING_EFFORT: z.enum(["none", "low", "medium", "high"]).optional(),
 });
 
 export type LlmEnv = z.infer<typeof llmSchema>;

@@ -20,10 +20,16 @@ export interface JsonChatOptions<S extends z.ZodType> {
   timeoutMs?: number;
   /** Injected in tests so retries do not wait. */
   sleep?: (ms: number) => Promise<void>;
+  /** How much the model "thinks" before answering. Less thinking is cheaper and faster. Omitted = provider default. */
+  reasoningEffort?: ReasoningEffort;
 }
+
+export type ReasoningEffort = "none" | "low" | "medium" | "high";
 
 export interface JsonChatResult<T> {
   value: T;
+  /** The model name the API says it actually used. It can differ from the requested one (aliases, retired models). */
+  servedModel?: string;
   usage: Usage;
   attempts: number;
   ms: number;
@@ -35,6 +41,8 @@ interface RawUsage {
   prompt_tokens?: number;
   total_tokens?: number;
   prompt_tokens_details?: { cached_tokens?: number };
+  /** xAI reports the exact charge of every request in "ticks": 10,000,000,000 ticks = 1 USD. */
+  cost_in_usd_ticks?: number;
 }
 
 /** Reads token counts defensively: providers differ in whether reasoning tokens are inside completion_tokens. */
@@ -45,6 +53,7 @@ export function parseUsage(raw: RawUsage | undefined): Usage {
     promptTokens: prompt,
     cachedTokens: raw?.prompt_tokens_details?.cached_tokens ?? 0,
     outputTokens: Math.max(0, total - prompt), // total - prompt = everything that was billed as output
+    billedUsd: typeof raw?.cost_in_usd_ticks === "number" ? raw.cost_in_usd_ticks / 1e10 : undefined,
   };
 }
 
@@ -62,6 +71,7 @@ export async function chatJson<S extends z.ZodType>(opts: JsonChatOptions<S>): P
   const body = JSON.stringify({
     model: opts.model,
     messages: opts.messages,
+    ...(opts.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}),
     response_format: {
       type: "json_schema",
       json_schema: { name: opts.schemaName, strict: true, schema: jsonSchema },
@@ -99,6 +109,7 @@ export async function chatJson<S extends z.ZodType>(opts: JsonChatOptions<S>): P
     }
 
     const data = (await res.json()) as {
+      model?: string;
       choices?: { message?: { content?: string | null; refusal?: string | null } }[];
       usage?: RawUsage;
     };
@@ -111,7 +122,7 @@ export async function chatJson<S extends z.ZodType>(opts: JsonChatOptions<S>): P
     }
     try {
       const value = opts.schema.parse(JSON.parse(message?.content ?? ""));
-      return { value, usage, attempts: attempt, ms: Date.now() - started };
+      return { value, servedModel: data.model, usage, attempts: attempt, ms: Date.now() - started };
     } catch (err) {
       lastError = `invalid model output: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`;
     }

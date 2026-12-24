@@ -34,12 +34,12 @@ export const config = {
    */
   workday: { startsAtOrAfter: 12, endsAtOrAfter: 20, penalty: -6 },
 
-  /** Reject if the posting demands this many years or more of general experience. */
+  /** Penalize if the posting demands this many years or more of general experience. */
   rejectGeneralYears: 6,
-  /** Reject if it demands this many years or more of AI/ML/LLM experience. */
+  /** Penalize if it demands this many years or more of AI/ML/LLM experience. */
   rejectAiYears: 5,
-  /** Score for a years requirement with unclear wording (no word "experience" on the line). */
-  unclearYearsPenalty: -8,
+  /** Score change when the posting asks for that many years (a caveat, not a rejection). */
+  yearsPenalty: -8,
 
   /** Words that make a title an "AI role" for the groups with requiresAiTitle. */
   aiTitleTerms: ["ai", "agent", "agents", "agentic", "llm", "ml", "genai", "gpt", "automation"],

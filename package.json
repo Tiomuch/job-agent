@@ -11,7 +11,8 @@
     "eval:inspect": "tsx src/scripts/inspect.ts",
     "daily": "tsx --env-file=.env src/scripts/run-daily.ts",
     "sheets:setup": "tsx --env-file=.env src/scripts/setup-sheets.ts",
-    "eval:llm": "tsx --env-file=.env src/scripts/eval-llm.ts"
+    "eval:llm": "tsx --env-file=.env src/scripts/eval-llm.ts",
+    "check:inactive": "tsx --env-file=.env src/scripts/check-inactive.ts"
   },
   "keywords": [],
   "author": "",

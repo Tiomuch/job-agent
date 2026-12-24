@@ -59,9 +59,12 @@ describe("filterVacancy: hard rejects", () => {
   it("does not reject marketing automation engineers", () => {
     expect(filterVacancy(mk({ title: "Marketing Automation Engineer" })).rejected).toBe(false);
   });
-  it("rejects 5+ years of AI/ML but accepts 5 years of general experience", () => {
-    expect(filterVacancy(mk({ description: "5+ years of experience in ML" })).rejected).toBe(true);
-    expect(filterVacancy(mk({ description: "5+ years of experience in backend development" })).rejected).toBe(false);
+  it("penalizes (does not hide) 5+ years of AI/ML, and ignores 5 years of general experience", () => {
+    const ai = filterVacancy(mk({ description: "5+ years of experience in ML" }));
+    expect(ai.rejected).toBe(false);
+    expect(ai.reasons.join()).toContain("requires 5+ years in AI/ML");
+    const general = filterVacancy(mk({ description: "5+ years of experience in backend development" }));
+    expect(general.reasons.join()).not.toContain("years");
   });
   it("rejects salary ceiling below $2000 but not an unknown salary", () => {
     expect(filterVacancy(mk({ salaryMin: 1000, salaryMax: 1500 })).rejected).toBe(true);
@@ -215,11 +218,13 @@ describe("rules checked against real DOU phrases", () => {
     const r = filterVacancy(mk({ description: "Strong Python and SQL. Comfortable in TypeScript/Node.js." }));
     expect(r.reasons.join()).not.toContain("Python required");
   });
-  it("handles '5+ years building and shipping ML systems' (Gamingtec) and rejects '7+ years' (A-listware)", () => {
+  it("handles '5+ years building and shipping ML systems' (Gamingtec) and penalizes '7+ years' (A-listware)", () => {
     const unclear = filterVacancy(mk({ description: "5+ years building and shipping ML systems or intelligent product features in production;" }));
     expect(unclear.rejected).toBe(false); // no "experience" on the line: left for review, not hidden
     expect(unclear.reasons.join()).toContain("unclear wording");
-    expect(filterVacancy(mk({ description: "7+ years of software development experience" })).rejected).toBe(true);
+    const clear = filterVacancy(mk({ description: "7+ years of software development experience" }));
+    expect(clear.rejected).toBe(false); // a caveat, not a reason to hide
+    expect(clear.reasons.join()).toContain("requires 7+ years");
   });
 });
 
@@ -303,8 +308,11 @@ describe("years that describe the company, not the candidate", () => {
     expect(r.rejected).toBe(false);
     expect(r.reasons.join()).not.toContain("years");
   });
-  it("a clear requirement line still rejects", () => {
-    expect(filterVacancy(mk({ description: "Requirements:\n* 8+ years of commercial experience in backend" })).rejected).toBe(true);
+  it("a clear requirement line is penalized but the vacancy stays visible", () => {
+    const base = filterVacancy(mk());
+    const r = filterVacancy(mk({ description: "Build AI agents in TypeScript with tool use and MCP.\n* 8+ years of commercial experience in backend" }));
+    expect(r.rejected).toBe(false);
+    expect(r.score).toBe(base.score - 8);
   });
 });
 

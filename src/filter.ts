@@ -141,23 +141,27 @@ export function filterVacancy(v: Vacancy): FilterResult {
   const badTitle = matchedTerms(v.title, hr.titleTerms);
   if (badTitle.length) reject(`excluded role in title (${badTitle[0]})`);
 
-  // Years are the most error-prone rule (company age, marketing text), so only a clear
-  // "N+ years of experience" line rejects. Unclear wording only sinks the vacancy in the list.
+  // Years of experience are a caveat (verdict "1" for the candidate), never a reason to hide a vacancy:
+  // the wording is often inflated, and company-age claims are easy to confuse with requirements.
   const years = extractYears(v.description); // description only: a title is not a requirement
-  let unclearYears: string | null = null;
-  if (years.confidentAi >= config.rejectAiYears) reject(`requires ${years.confidentAi}+ years of AI/ML experience`);
-  else if (years.ai >= config.rejectAiYears) unclearYears = `${years.ai}+ years in AI/ML`;
-  if (years.confidentGeneral >= config.rejectGeneralYears) reject(`requires ${years.confidentGeneral}+ years of experience`);
-  else if (years.general >= config.rejectGeneralYears && !unclearYears) unclearYears = `${years.general}+ years`;
+  let yearsNote: { text: string; clear: boolean } | null = null;
+  if (years.ai >= config.rejectAiYears) {
+    yearsNote = { text: `${years.ai}+ years in AI/ML`, clear: years.confidentAi >= config.rejectAiYears };
+  } else if (years.general >= config.rejectGeneralYears) {
+    yearsNote = { text: `${years.general}+ years`, clear: years.confidentGeneral >= config.rejectGeneralYears };
+  }
 
   if (v.salaryMax !== null && v.salaryMax < config.minSalaryUsd) {
     reject(`salary up to $${v.salaryMax} is below $${config.minSalaryUsd}`);
   }
 
   let score = 0;
-  if (unclearYears) {
-    score += config.unclearYearsPenalty;
-    reasons.push(`${config.unclearYearsPenalty} may require ${unclearYears} (unclear wording, check the text)`);
+  if (yearsNote) {
+    score += config.yearsPenalty;
+    reasons.push(
+      `${config.yearsPenalty} ${yearsNote.clear ? "requires" : "may require"} ${yearsNote.text}` +
+        (yearsNote.clear ? "" : " (unclear wording, check the text)"),
+    );
   }
 
   if (!v.remote) {

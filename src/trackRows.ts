@@ -35,7 +35,7 @@ export const COL = Object.fromEntries(TRACK_HEADER.map((n, i) => [n, i])) as Rec
 export const TRACK_WIDTH = TRACK_HEADER.length;
 
 export const APPLIED_OPTIONS = ["yes", "no"];
-export const STATUS_OPTIONS = ["applied", "interview", "offer", "rejected", "ghosted", "skip"];
+export const STATUS_OPTIONS = ["applied", "interview", "offer", "rejected", "ghosted", "skip", "inactive"];
 
 export const REJECTED_HEADER = ["id", "date", "company", "title", "url", "reasons"];
 
