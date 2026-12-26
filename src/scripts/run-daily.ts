@@ -3,10 +3,11 @@ import { createSheetsClient } from "../sheets.js";
 import { createSheetsStore } from "../sheetsStore.js";
 import { runDaily } from "../daily.js";
 import { kyivDate } from "../date.js";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, appendFileSync } from "node:fs";
 import { loadEnv, loadLlmEnv } from "../env.js";
 import { assessVacancy } from "../llm/assess.js";
 import type { Vacancy } from "../types.js";
+import { llmText } from "../trackRows.js";
 
 const env = loadEnv();
 const today = kyivDate();
@@ -33,7 +34,28 @@ const assess = llm
     })
   : undefined;
 
-const s = await runDaily({ vacancies, store, today, assess });
+const report: string[] = [];
+const assessAndReport =
+  assess &&
+  (async (v: Vacancy) => {
+    try {
+      const r = await assess(v);
+      report.push(`- [${v.title}](${v.url}), ${v.company ?? "?"}: ${llmText(r.label, r.assessment)}`);
+      return r;
+    } catch (err) {
+      report.push(`- [${v.title}](${v.url}): LLM failed`);
+      throw err;
+    }
+  });
+
+const s = await runDaily({ vacancies, store, today, assess: assessAndReport });
+
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const text =
+    `## ${today}\n\nFetched ${s.fetched}, new ${s.newAccepted}, rejected by rules ${s.newRejected}, moved to Main ${s.archivedToMain}.\n\n` +
+    (report.join("\n") || "No new LLM assessments.") + "\n";
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
+}
 
 console.log(
   `\n${today}: fetched ${s.fetched}, already seen ${s.alreadySeen}, ` +
