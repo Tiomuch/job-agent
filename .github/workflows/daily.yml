@@ -22,7 +22,7 @@ concurrency:
 jobs:
   daily:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7 # must come before the auth step
 
@@ -63,3 +63,8 @@ jobs:
       - run: npx tsx src/scripts/run-daily.ts
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          PROFILE_MD: ${{ secrets.PROFILE_MD }}
+          LLM_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai/
+          LLM_MODEL: gemini-3.5-flash-lite
+          LLM_REASONING_EFFORT: medium

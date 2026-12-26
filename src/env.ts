@@ -21,7 +21,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
 }
 
 const llmSchema = z.object({
-  XAI_API_KEY: z.string().min(10, "XAI_API_KEY looks too short"),
+  LLM_API_KEY: z.string().min(10, "LLM_API_KEY looks too short"),
   LLM_MODEL: z.string().min(1).default("grok-4.3"),
   /** Any OpenAI-compatible endpoint works; xAI is the default. */
   LLM_BASE_URL: z.string().url().default("https://api.x.ai/v1"),

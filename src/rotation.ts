@@ -9,8 +9,14 @@ export interface RotationPlan {
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
+const llmRank = (row: TrackRow) => {
+  const text = String(row[COL.llm] ?? "");
+  return text.startsWith("strong") ? 2 : text.startsWith("no:") ? 0 : 1; // not assessed = like maybe
+};
+
 export function byScoreDesc(a: TrackRow, b: TrackRow): number {
   return (
+    llmRank(b) - llmRank(a) ||
     num(b[COL.score]) - num(a[COL.score]) ||
     String(b[COL.published] ?? "").localeCompare(String(a[COL.published] ?? "")) ||
     rowId(a).localeCompare(rowId(b))

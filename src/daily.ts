@@ -1,6 +1,7 @@
 import { filterVacancy } from "./filter.js";
 import { planRotation } from "./rotation.js";
-import { rowId, toRejectedRow, toTrackRow, type Cell, type TrackRow } from "./trackRows.js";
+import type { Assessment, Label } from "./llm/schema.js";
+import { COL, llmText, rowId, toRejectedRow, toTrackRow, type Cell, type TrackRow } from "./trackRows.js";
 import type { Vacancy } from "./types.js";
 
 /** Everything the daily job needs from storage, so it can be tested without Google Sheets. */
@@ -21,8 +22,10 @@ export interface DailySummary {
   newSheetSize: number;
 }
 
-export async function runDaily(input: { vacancies: Vacancy[]; store: Store; today: string }): Promise<DailySummary> {
-  const { vacancies, store, today } = input;
+type Assess = (v: Vacancy) => Promise<{ label: Label; assessment: Assessment }>;
+
+export async function runDaily(input: { vacancies: Vacancy[]; store: Store; today: string; assess?: Assess }): Promise<DailySummary> {
+  const { vacancies, store, today, assess } = input;
   const [newRows, mainIds, rejectedIds] = await Promise.all([
     store.readNew(),
     store.readIds("Main"),
@@ -35,10 +38,25 @@ export async function runDaily(input: { vacancies: Vacancy[]; store: Store; toda
 
   const accepted: TrackRow[] = [];
   const rejected: Cell[][] = [];
+  let failuresInRow = 0;
   for (const v of fresh) {
     const result = filterVacancy(v);
-    if (result.rejected) rejected.push(toRejectedRow(v, result, today));
-    else accepted.push(toTrackRow(v, result, today));
+    if (result.rejected) {
+      rejected.push(toRejectedRow(v, result, today));
+      continue;
+    }
+    const row = toTrackRow(v, result, today);
+    if (assess && failuresInRow < 3) {
+      try {
+        const r = await assess(v);
+        row[COL.llm] = llmText(r.label, r.assessment);
+        failuresInRow = 0;
+      } catch (err) {
+        failuresInRow++; // the vacancy is still added, just without a verdict
+        console.warn(`LLM failed for ${v.id}: ${err instanceof Error ? err.message : err}`);
+      }
+    }
+    accepted.push(row);
   }
 
   const plan = planRotation({ newRows, mainIds, accepted, today });

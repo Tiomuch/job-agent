@@ -1,5 +1,6 @@
 import type { Vacancy } from "./types.js";
 import type { FilterResult } from "./filter.js";
+import type { Assessment, Label } from "./llm/schema.js";
 
 export type Cell = string | number;
 export type TrackRow = Cell[];
@@ -28,6 +29,7 @@ export const TRACK_HEADER = [
   "reject_reason",
   "notes",
   "description",
+  "llm"
 ] as const;
 
 export type TrackCol = (typeof TRACK_HEADER)[number];
@@ -73,3 +75,9 @@ export function normalizeRow(row: unknown[]): TrackRow {
 }
 
 export const rowId = (row: TrackRow): string => String(row[COL.id] ?? "").trim();
+
+export function llmText(label: Label, a: Assessment): string {
+  const verdict = ["no", "maybe", "strong"][label];
+  const notes = [...a.deal_breakers, ...a.concerns].join("; ");
+  return `${verdict}: ${a.summary}${notes ? ` (${notes})` : ""}`;
+}

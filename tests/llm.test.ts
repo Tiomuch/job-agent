@@ -47,7 +47,7 @@ function fakeFetch(...responses: Response[]) {
   }) as unknown as typeof fetch;
   return { impl, calls };
 }
-const noSleep = async () => {};
+const noSleep = async () => { };
 const base = { apiKey: "k-123456789", baseUrl: "https://api.x.ai/v1/", model: "grok-4.3", schemaName: "t", sleep: noSleep };
 
 describe("chatJson", () => {
@@ -229,16 +229,18 @@ describe("metrics", () => {
 });
 
 describe("loadLlmEnv", () => {
+  const key = "test-1234567890";
+
   it("uses xAI and grok-4.3 by default", () => {
-    const e = loadLlmEnv({ XAI_API_KEY: "xai-1234567890" });
+    const e = loadLlmEnv({ LLM_API_KEY: key });
     expect(e.LLM_BASE_URL).toBe("https://api.x.ai/v1");
     expect(e.LLM_MODEL).toBe("grok-4.3");
   });
   it("fails clearly when the key is missing", () => {
-    expect(() => loadLlmEnv({})).toThrow(/XAI_API_KEY/);
+    expect(() => loadLlmEnv({})).toThrow(/LLM_API_KEY/);
   });
   it("accepts a reasoning effort and rejects nonsense", () => {
-    expect(loadLlmEnv({ XAI_API_KEY: "xai-1234567890", LLM_REASONING_EFFORT: "none" }).LLM_REASONING_EFFORT).toBe("none");
-    expect(() => loadLlmEnv({ XAI_API_KEY: "xai-1234567890", LLM_REASONING_EFFORT: "max" })).toThrow(/LLM_REASONING_EFFORT/);
+    expect(loadLlmEnv({ LLM_API_KEY: key, LLM_REASONING_EFFORT: "none" }).LLM_REASONING_EFFORT).toBe("none");
+    expect(() => loadLlmEnv({ LLM_API_KEY: key, LLM_REASONING_EFFORT: "max" })).toThrow(/LLM_REASONING_EFFORT/);
   });
 });

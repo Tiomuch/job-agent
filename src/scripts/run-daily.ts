@@ -1,9 +1,12 @@
-import { loadEnv } from "../env.js";
 import { collectVacancies } from "../dou/collect.js";
 import { createSheetsClient } from "../sheets.js";
 import { createSheetsStore } from "../sheetsStore.js";
 import { runDaily } from "../daily.js";
 import { kyivDate } from "../date.js";
+import { existsSync, readFileSync } from "node:fs";
+import { loadEnv, loadLlmEnv } from "../env.js";
+import { assessVacancy } from "../llm/assess.js";
+import type { Vacancy } from "../types.js";
 
 const env = loadEnv();
 const today = kyivDate();
@@ -15,10 +18,25 @@ if (vacancies.length === 0) {
 }
 
 const store = createSheetsStore(createSheetsClient(), env.SHEET_ID);
-const s = await runDaily({ vacancies, store, today });
+
+const profile = process.env.PROFILE_MD || (existsSync("profile.md") ? readFileSync("profile.md", "utf-8") : "");
+const llm = process.env.LLM_API_KEY && profile ? loadLlmEnv() : undefined;
+if (!llm) console.warn("LLM is off: no LLM_API_KEY or profile.");
+
+const assess = llm
+  ? (v: Vacancy) =>
+    assessVacancy(v, profile, {
+      apiKey: llm.LLM_API_KEY,
+      baseUrl: llm.LLM_BASE_URL,
+      model: llm.LLM_MODEL,
+      reasoningEffort: llm.LLM_REASONING_EFFORT,
+    })
+  : undefined;
+
+const s = await runDaily({ vacancies, store, today, assess });
 
 console.log(
   `\n${today}: fetched ${s.fetched}, already seen ${s.alreadySeen}, ` +
-    `new for you ${s.newAccepted}, rejected by rules ${s.newRejected}, ` +
-    `moved to Main ${s.archivedToMain}. "New" now has ${s.newSheetSize} vacancies.`,
+  `new for you ${s.newAccepted}, rejected by rules ${s.newRejected}, ` +
+  `moved to Main ${s.archivedToMain}. "New" now has ${s.newSheetSize} vacancies.`,
 );

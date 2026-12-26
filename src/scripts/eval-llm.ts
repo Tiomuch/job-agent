@@ -98,7 +98,7 @@ await pool(todo, concurrency, async (d) => {
   }
   try {
     const r = await assessVacancy(d.vacancy, profile, {
-      apiKey: env.XAI_API_KEY,
+      apiKey: env.LLM_API_KEY,
       baseUrl: env.LLM_BASE_URL,
       model,
       reasoningEffort: effort,
