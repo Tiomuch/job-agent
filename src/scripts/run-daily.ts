@@ -8,6 +8,7 @@ import { loadEnv, loadLlmEnv } from "../env.js";
 import { assessVacancy } from "../llm/assess.js";
 import type { Vacancy } from "../types.js";
 import { llmText } from "../trackRows.js";
+import { runCompanyAgent } from "../agent/companyAgent.js";
 
 const env = loadEnv();
 const today = kyivDate();
@@ -25,13 +26,26 @@ const llm = process.env.LLM_API_KEY && profile ? loadLlmEnv() : undefined;
 if (!llm) console.warn("LLM is off: no LLM_API_KEY or profile.");
 
 const assess = llm
-  ? (v: Vacancy) =>
-    assessVacancy(v, profile, {
+  ? async (v: Vacancy) => {
+    const r = await assessVacancy(v, profile, {
       apiKey: llm.LLM_API_KEY,
       baseUrl: llm.LLM_BASE_URL,
       model: llm.LLM_MODEL,
       reasoningEffort: llm.LLM_REASONING_EFFORT,
-    })
+    });
+    if (r.label === 0) return r; // rejected anyway, save the requests
+
+    try {
+      const company = await runCompanyAgent(v, llm);
+      if (company.small) {
+        r.label = 1; // a caveat caps the verdict at "maybe"
+        r.assessment.concerns.push(`Small company: ${company.size}`);
+      }
+    } catch (err) {
+      console.warn(`Agent failed for ${v.id}: ${err instanceof Error ? err.message : err}`);
+    }
+    return r;
+  }
   : undefined;
 
 const report: string[] = [];
