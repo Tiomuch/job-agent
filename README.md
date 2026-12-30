@@ -4,6 +4,8 @@ A daily pipeline that collects job vacancies, filters them, assesses them with a
 
 TypeScript, Node.js 22, Zod, Vitest, Google Sheets API, GitHub Actions.
 
+![Vacancies with LLM verdicts](docs/sheet.png)
+
 ## How it works
 
 1. **Collect**: official DOU RSS feeds.
